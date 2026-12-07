@@ -18,12 +18,54 @@
   /* ---------------- helpers ---------------- */
   function newRun() {
     S.run++;
+    leaveSlide();
     Voice.stop();
     Voice.stopListening();
     Agent.setState('idle');
+    Caption.clear();
+    $$('.spark').forEach(x => x.remove());
     return S.run;
   }
   const live = r => r === S.run;
+
+  /* ---------- history: browser back / forward move between screens safely ---------- */
+  let popping = false;
+  function route(v, data, replace) {
+    if (popping) return;
+    const st = Object.assign({ v: v }, data || {});
+    const cur = history.state;
+    if (cur && JSON.stringify(cur) === JSON.stringify(st)) return;
+    const hash = '#' + v + (data && data.i != null ? '-' + (data.i + 1) : '');
+    try { history[replace ? 'replaceState' : 'pushState'](st, '', hash); } catch (e) {}
+  }
+  const canOpenSlide = i => !!(S.proc && S.rec && i >= 0 && i < S.proc.slides.length && (i === 0 || S.done.has(i) || S.done.has(i - 1)));
+  function goState(st) {
+    const v = st && st.v;
+    if (!S.started && v !== 'records') return welcome();
+    switch (v) {
+      case 'home': return home(false);
+      case 'intake': {
+        const p = P.find(x => x.id === st.p);
+        return p ? intake(p) : home(false);
+      }
+      case 'plan':
+        return (S.proc && S.level && S.proc.id === st.p) ? plan(newRun()) : home(false);
+      case 'learn':
+        if (S.proc && S.proc.id === st.p && canOpenSlide(st.i)) { S.revisit = !!st.r && !!(S.rec && S.rec.endedAt); return learn(st.i); }
+        return (S.proc && S.rec) ? learn(0) : home(false);
+      case 'quiz':
+        return (S.proc && S.proc.id === st.p && S.done.size === S.proc.slides.length) ? quizIntro() : home(false);
+      case 'results':
+        return (S.rec && S.rec.endedAt) ? results(false) : home(false);
+      case 'records': return records();
+      default: return welcome();
+    }
+  }
+  addEventListener('popstate', e => {
+    popping = true;
+    try { goState(e.state); } catch (err) { console.error(err); home(false); }
+    finally { popping = false; }
+  });
 
   const Caption = {
     el: $('#caption'), text: $('#captionText'),
@@ -97,6 +139,7 @@
         Agent.setState('idle');
         if (res.error && Voice.FATAL.has(res.error)) {
           Voice.canListen = false; setStatus('off'); enableTap();
+          if (!live(run)) return;
           showToast(res.error === 'not-allowed' || res.error === 'service-not-allowed'
             ? 'माइक की इजाज़त नहीं मिली — जवाब स्क्रीन पर छूकर दीजिए। · Microphone blocked: tap to answer.'
             : 'इस ब्राउज़र में आवाज़ पहचान उपलब्ध नहीं — जवाब छूकर दीजिए। · Speech input unavailable: tap to answer.');
@@ -113,6 +156,7 @@
         }
         fails++;
         setStatus('idle');
+        if (res.error && !['no-speech', 'aborted', 'no-match'].includes(res.error)) fails = Math.max(fails, 2);   // mic trouble: offer tap now
         if (fails === 1) {
           await speak(heard ? 'माफ़ कीजिए, मैं ठीक से समझ नहीं पाई। कृपया एक बार फिर बोलिए।' : 'मुझे आवाज़ नहीं आई। कृपया थोड़ा पास आकर, एक बार फिर बोलिए।', run);
           if (!done && live(run)) tryVoice();
@@ -144,6 +188,7 @@
   /* ---------------- views ---------------- */
   function welcome() {
     newRun(); Caption.clear();
+    route('welcome', null, !history.state);
     setView(
       '<div class="welcome">' +
         '<p class="eyebrow">LUMAX AI ACADEMY · OPERATOR LEARNING</p>' +
@@ -159,11 +204,12 @@
         '</ul>' +
       '</div>', 'v-welcome');
     Agent.goTo($('#spot'), { center: true, size: 150 });
-    $('#start').onclick = () => { Voice.unlock(); home(true); };
+    $('#start').onclick = () => { Voice.unlock(); S.started = true; home(!S.greeted); };
   }
 
   function home(greet) {
     const run = newRun(); S.revisit = false;
+    route('home');
     setView(
       '<div class="home-head">' +
         '<div class="agent-spot" id="homeSpot"></div>' +
@@ -192,6 +238,7 @@
   /* ---------- intake: a few spoken questions before generating content ---------- */
   async function intake(p) {
     const run = newRun();
+    route('intake', { p: p.id });
     S.proc = p; S.name = ''; S.level = null; S.done = new Set(); S.revisit = false;
     S.rec = {
       id: 'LS-' + Date.now().toString(36).toUpperCase(),
@@ -294,6 +341,7 @@
   /* ---------- "generate" a personalised plan ---------- */
   async function plan(run) {
     const p = S.proc;
+    route('plan', { p: p.id }, true);
     const L = {
       first: ['पहली बार — हर बात विस्तार से', 'First-time: detailed, step-by-step explanations'],
       occasional: ['कभी-कभी — सारे स्टेप दोबारा ताज़ा', 'Occasional: full refresher of every step'],
@@ -336,8 +384,11 @@
   }
 
   function learn(i) {
+    if (!S.proc || !S.rec) return home(false);
+    if (!canOpenSlide(i)) i = 0;
     const run = newRun();
     const p = S.proc, s = p.slides[i];
+    route('learn', { p: p.id, i: i, r: S.revisit ? 1 : 0 });
     S.slide = i;
     S.slideT0 = Date.now();
     if (S.revisit) S.rec.slides[i].revisits++;
@@ -377,7 +428,7 @@
   }
 
   function leaveSlide() {
-    if (S.rec && S.slideT0) S.rec.slides[S.slide].ms += Date.now() - S.slideT0;
+    if (S.rec && S.slideT0 && S.rec.slides[S.slide]) S.rec.slides[S.slide].ms += Date.now() - S.slideT0;
     S.slideT0 = 0;
   }
 
@@ -436,7 +487,11 @@
 
   /* ---------- quiz: spoken answers ---------- */
   function quizIntro() {
+    if (!S.proc || !S.rec) return home(false);
     const run = newRun();
+    route('quiz', { p: S.proc.id });
+    S.rec.quiz = [];
+    S.rec.endedAt = null;
     const n = S.proc.questions.length;
     setView(
       '<div class="quiz-intro">' +
@@ -457,7 +512,10 @@
   }
 
   async function question(k) {
+    if (!S.proc || !S.rec) return home(false);
     const run = newRun();
+    if (k === 0) S.rec.quiz = [];
+    route('quiz', { p: S.proc.id }, true);
     const p = S.proc, q = p.questions[k], n = p.questions.length;
     setView(
       '<div class="quiz">' +
@@ -497,11 +555,12 @@
     });
     if (!live(run)) return;
     const chosen = +ans.id, correct = chosen === q.answer;
-    S.rec.quiz.push({
+    S.rec.quiz[k] = ({
       qEn: q.en, slide: q.slide, critical: !!q.critical, correct,
       chosenEn: q.options[chosen].en, correctEn: q.options[q.answer].en,
       gap: q.gap, mode: ans.mode, heard: ans.heard, attempts: ans.attempts
     });
+    S.rec.quiz.length = k + 1;
     opts.forEach((o, j) => { o.onclick = null; o.classList.add('locked'); });
     opts[chosen].classList.add(correct ? 'right' : 'wrong', 'chosen');
     if (!correct) opts[q.answer].classList.add('right');
@@ -547,6 +606,7 @@
 
   function finish() {
     const r = S.rec;
+    if (!r || r.quiz.length < S.proc.questions.length) return quizIntro();
     r.endedAt = new Date().toISOString();
     r.score = r.quiz.filter(q => q.correct).length;
     r.total = r.quiz.length;
@@ -556,8 +616,10 @@
 
   /* ---------- results: Hindi for the operator, English for stakeholders ---------- */
   function results(spoken) {
+    if (!S.rec || !S.rec.endedAt) return home(false);
     const run = newRun();
     const r = S.rec, p = S.proc;
+    route('results', { id: r.id });
     S.revisit = false;
     Store.save(r);
     const pct = r.total ? r.score / r.total : 0;
@@ -603,6 +665,7 @@
   /* ---------- supervisor view ---------- */
   function records(openId) {
     newRun(); Caption.clear(); Agent.dock();
+    route('records');
     const list = Store.all();
     setView(
       '<div class="records">' +
@@ -615,7 +678,7 @@
           : '<div class="empty">' + icon('report') + '<p>No reports yet. Complete a learning session to see it here.</p></div>') +
         '<div id="recDetail"></div>' +
       '</div>', 'v-records');
-    $('#learn').onclick = () => home(false);
+    $('#learn').onclick = () => (S.started ? home(false) : welcome());
     if (list.length) {
       $('#csv').onclick = () => Report.download('lumax-learning-reports.csv', Report.csv(list), 'text/csv');
       $('#clear').onclick = () => { if (confirm('Delete all saved learning reports on this device?')) { Store.clear(); records(); } };
