@@ -159,6 +159,7 @@
             this._u = null;
             if (tok !== this.token) return end();
             const err = e && e.error;
+            this.stats.lastError = err || 'unknown';
             if (started && err !== 'synthesis-failed') return end();
             // The engine rejected it: if a specific voice failed, avoid it from now on.
             if (v && (err === 'synthesis-failed' || err === 'voice-unavailable' || err === 'network' || err === 'language-unavailable')) {
@@ -186,13 +187,26 @@
         if (sinceCancel < 150) setTimeout(() => speakNow(true), 150 - sinceCancel);
         else speakNow(true);
 
+        // Watchdog. Online voices (Google हिन्दी, Edge "Natural") can take seconds to fetch audio
+        // before onstart fires, and some engines never fire onstart at all. So: while the engine
+        // reports it is busy, never interrupt. Only when it sits idle with our sentence unplayed
+        // (Chrome's silent-drop bug) do we re-kick.
+        let idleSince = 0;
         iv = setInterval(() => {
           if (tok !== this.token) return end();
           const now = Date.now();
           if (!started) {
-            if (!pendingKick && kickAt && now - kickAt > 1600) {
-              if (attempt < 3) kick(attempt < 2);                  // stuck queue: retry (last try without a named voice)
-              else if (now - t0 > est + 5000) end();                // give up on audio for this sentence; keep pace
+            if (pendingKick || !kickAt) return;
+            if (synth.speaking) {                                   // loading or playing: leave it alone
+              idleSince = 0;
+              if (now - kickAt > est * 3 + 12000) end();            // safety net only
+            } else {
+              idleSince = idleSince || now;
+              if (now - idleSince > 3000) {
+                idleSince = 0;
+                if (attempt < 3) kick(attempt < 2);                 // dropped: retry (last try with the default voice)
+                else end();                                         // give up on audio for this sentence; keep pace
+              }
             }
           } else {
             if (synth.paused && !document.hidden) try { synth.resume(); } catch (e) {}

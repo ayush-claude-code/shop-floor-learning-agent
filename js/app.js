@@ -719,6 +719,20 @@
   }
 
   initBar();
+  // Diagnostics: add ?debug to the URL to see what the speech engine is doing.
+  if (new URLSearchParams(location.search).has('debug')) {
+    const d = document.createElement('pre');
+    d.style.cssText = 'position:fixed;right:8px;top:70px;z-index:99;background:#151A12;color:#B9E27A;font:12px/1.4 monospace;padding:8px 10px;border-radius:8px;max-width:340px;white-space:pre-wrap;opacity:.92';
+    document.body.appendChild(d);
+    setInterval(() => {
+      const ss = window.speechSynthesis;
+      const hi = ss ? ss.getVoices().filter(v => /^hi/i.test(v.lang)).map(v => v.name + (v.localService ? ' (local)' : ' (online)')) : [];
+      d.textContent = 'voice: ' + (Voice.voiceName || '(default hi-IN)') + '\nhindi voices: ' + (hi.join(', ') || 'none') +
+        '\nmuted: ' + Voice.muted + '  rate: ' + Voice.rate +
+        '\nspeaking: ' + (ss && ss.speaking) + '  pending: ' + (ss && ss.pending) + '  paused: ' + (ss && ss.paused) +
+        '\nstats: ' + JSON.stringify(Voice.stats) + '\nspeech input: ' + Voice.canListen;
+    }, 500);
+  }
   if (new URLSearchParams(location.search).get('view') === 'reports') records();
   else welcome();
 })();
