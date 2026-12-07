@@ -1,0 +1,57 @@
+/* Simple line icons (48×48 grid, stroke = currentColor). */
+(function () {
+  const I = {
+    goggles: '<path d="M5 19h38v9a6 6 0 0 1-6 6h-7l-3-4h-6l-3 4h-7a6 6 0 0 1-6-6z"/><path d="M5 21l-2-3M43 21l2-3"/>',
+    gloves: '<path d="M17 42V27l-5-7a2.6 2.6 0 0 1 4-3l3 4V9a2.5 2.5 0 0 1 5 0v11V7a2.5 2.5 0 0 1 5 0v13V9a2.5 2.5 0 0 1 5 0v12V13a2.5 2.5 0 0 1 5 0v14c0 9-4 15-11 15z"/>',
+    estop: '<circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="10" fill="currentColor" stroke="none"/>',
+    guard: '<rect x="7" y="8" width="34" height="32" rx="3"/><path d="M7 15h34M16 15v25M25 15v25M34 15v25"/>',
+    ring: '<circle cx="24" cy="29" r="11"/><path d="M18 14l6-7 6 7z"/>',
+    bypass: '<path d="M5 30h10M33 30h10"/><path d="M15 30c0-14 18-14 18 0" stroke-dasharray="4 4"/><circle cx="15" cy="30" r="3"/><circle cx="33" cy="30" r="3"/>',
+    drop: '<path d="M24 6c8 10 13 16 13 23a13 13 0 0 1-26 0c0-7 5-13 13-23z"/><path d="M18 30a6 6 0 0 0 6 6"/>',
+    sheet: '<rect x="10" y="8" width="28" height="34" rx="3"/><path d="M18 8V5h12v3M16 19h16M16 26h16M16 33h10"/>',
+    clock: '<circle cx="24" cy="25" r="17"/><path d="M24 15v10l7 5M20 4h8"/>',
+    tray: '<path d="M6 30h36l-4 10H10z"/><path d="M24 6v16M18 16l6 6 6-6"/>',
+    hand: '<path d="M18 42c-4-2-8-8-10-14l-1-3a2.5 2.5 0 0 1 4.5-2l3.5 5V11a2.5 2.5 0 0 1 5 0v12V8a2.5 2.5 0 0 1 5 0v15V10a2.5 2.5 0 0 1 5 0v14V14a2.5 2.5 0 0 1 5 0v15c0 8-4 13-10 13z"/>',
+    dial: '<circle cx="24" cy="25" r="16"/><path d="M24 25l8-8"/><path d="M13 25h3M32 25h3M24 13v3"/><circle cx="24" cy="25" r="2.5" fill="currentColor"/>',
+    person: '<circle cx="24" cy="12" r="6"/><path d="M11 43c0-11 6-18 13-18s13 7 13 18"/>',
+    people: '<circle cx="17" cy="15" r="5"/><circle cx="32" cy="15" r="5"/><path d="M6 40c0-8 5-14 11-14s11 6 11 14M23 30c2-3 5-4 9-4 6 0 10 6 10 14"/>',
+    compare: '<rect x="5" y="12" width="15" height="24" rx="3"/><rect x="28" y="12" width="15" height="24" rx="3"/><path d="M21 24h6M24 21l3 3-3 3"/>',
+    stamp: '<path d="M18 7h12v9l-3 6h8a3 3 0 0 1 3 3v5H10v-5a3 3 0 0 1 3-3h8l-3-6z"/><path d="M8 40h32"/>',
+    mix: '<path d="M8 22h32l-3 19H11z"/><path d="M15 15l9-9 9 9"/><circle cx="19" cy="31" r="2.5" fill="currentColor"/><path d="M27 29l4 4M31 29l-4 4"/>',
+    play: '<circle cx="24" cy="24" r="18"/><path d="M20 16l12 8-12 8z" fill="currentColor"/>',
+    hide: '<path d="M4 24s7-12 20-12 20 12 20 12-7 12-20 12S4 24 4 24z"/><circle cx="24" cy="24" r="5"/><path d="M8 40L40 8"/>',
+    sticker: '<rect x="7" y="10" width="34" height="28" rx="4"/><path d="M15 24l6 6 12-12"/>',
+    broom: '<path d="M33 5L22 24"/><path d="M15 22l13 6-4 15H8z"/><path d="M14 35l3-6M19 37l2-6"/>',
+    warning: '<path d="M24 6l20 36H4z"/><path d="M24 19v11M24 35v1"/>',
+    seal: '<circle cx="24" cy="24" r="16"/><circle cx="24" cy="24" r="9"/><path d="M34 10l-6 8" stroke-width="4"/>',
+    fixture: '<path d="M5 38h38M9 38V28h30v10"/><path d="M15 28c0-9 4-14 9-14s9 5 9 14"/><path d="M24 14V6"/>',
+    twohand: '<circle cx="12" cy="28" r="7"/><circle cx="36" cy="28" r="7"/><path d="M12 10v9M36 10v9M8 14l4-4 4 4M32 14l4-4 4 4M4 40h40"/>',
+    lens: '<ellipse cx="24" cy="24" rx="18" ry="13"/><path d="M13 20c3-4 8-5 12-5M30 30l4-2"/>',
+    binOk: '<path d="M8 16h32l-3 25H11z"/><path d="M5 16h38"/><path d="M17 28l5 5 9-9"/>',
+    binNg: '<path d="M8 16h32l-3 25H11z"/><path d="M5 16h38"/><path d="M19 24l10 10M29 24L19 34"/>',
+    tag: '<path d="M6 9h20l16 16-16 16L6 25z"/><circle cx="14" cy="17" r="3"/>',
+    megaphone: '<path d="M7 20v9h6l17 8V11l-17 9z"/><path d="M13 29l3 11h5l-2-11"/><path d="M36 18c3 3 3 10 0 13"/>',
+    retest: '<path d="M39 17a16 16 0 1 0 2 11"/><path d="M41 7v10H31"/>',
+    gear: '<circle cx="24" cy="24" r="8"/><path d="M24 5v7M24 36v7M5 24h7M36 24h7M10.5 10.5l5 5M32.5 32.5l5 5M37.5 10.5l-5 5M15.5 32.5l-5 5"/>',
+    bolt: '<path d="M27 4L10 28h12l-3 16 19-26H26z"/>',
+    stopbtn: '<rect x="7" y="7" width="34" height="34" rx="7"/><rect x="17" y="17" width="14" height="14" fill="currentColor"/>',
+    power: '<path d="M24 5v17"/><path d="M14 11a16 16 0 1 0 20 0"/>',
+    gauge: '<circle cx="24" cy="26" r="17"/><path d="M24 26l-9-7"/><path d="M12 26h3M33 26h3M24 13v3"/><circle cx="24" cy="26" r="2.5" fill="currentColor"/><path d="M24 9V5"/>',
+    lock: '<rect x="10" y="21" width="28" height="21" rx="3"/><path d="M16 21v-6a8 8 0 0 1 16 0v6"/><circle cx="24" cy="31" r="2.5" fill="currentColor"/><path d="M24 33v4"/>',
+    key: '<circle cx="14" cy="24" r="8"/><path d="M22 24h20M36 24v6M41 24v5"/>',
+    wrench: '<path d="M30 5a10 10 0 0 0-9 14L5 35l8 8 16-16a10 10 0 0 0 14-9l-6 6-6-2-2-6z"/>',
+    machine: '<rect x="4" y="28" width="40" height="12" rx="2"/><path d="M8 28V14h6v14M14 18h14"/><rect x="26" y="14" width="16" height="8" rx="2"/><path d="M32 14l-3-8h10l-3 8"/>',
+    lamp: '<path d="M8 36V22c0-9 7-14 16-14h10c4 0 6 2 6 6v22z"/><circle cx="22" cy="23" r="7"/><path d="M8 40h32"/>',
+    mic: '<rect x="17" y="5" width="14" height="24" rx="7"/><path d="M10 22a14 14 0 0 0 28 0M24 36v7M17 43h14"/>',
+    check: '<path d="M10 25l9 9 19-19"/>',
+    x: '<path d="M13 13l22 22M35 13L13 35"/>',
+    speaker: '<path d="M6 19v10h8l11 9V10l-11 9z"/><path d="M31 17c3 3 3 11 0 14M36 12c6 6 6 18 0 24"/>',
+    mute: '<path d="M6 19v10h8l11 9V10l-11 9z"/><path d="M32 18l10 12M42 18L32 30"/>',
+    report: '<rect x="9" y="6" width="30" height="36" rx="3"/><path d="M16 32v-6M23 32V18M30 32v-9"/>',
+    replay: '<path d="M9 24a15 15 0 1 0 5-11"/><path d="M8 6v9h9"/>'
+  };
+  window.icon = function (name, cls) {
+    const body = I[name] || I.warning;
+    return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+  };
+})();
