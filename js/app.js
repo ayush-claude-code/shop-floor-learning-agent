@@ -211,7 +211,7 @@
     const convo = $('#convo');
     const bubble = (who, text, sub) => {
       const b = document.createElement('div');
-      b.className = 'bubble ' + who;
+      b.className = 'bubble ' + (who === 'agent' ? 'bot' : 'me');
       b.innerHTML = (who === 'agent' ? '<span class="who">साथी</span>' : '<span class="who">' + icon('mic') + ' आप</span>') + '<p>' + esc(text) + '</p>' + (sub ? '<small class="en">' + esc(sub) + '</small>' : '');
       convo.appendChild(b);
       b.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -223,6 +223,7 @@
       az.innerHTML = micBlock() +
         '<div class="chips">' + chips.map(c => '<button class="chip-btn ' + (c.always ? 'always' : 'locked') + '" data-id="' + c.id + '">' + c.label + '</button>').join('') + '</div>' +
         '<p class="tap-note" hidden>आप जवाब छूकर भी चुन सकते हैं · You can also tap an answer</p>';
+      az.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return waitAnswer(Object.assign({
         run, root: az,
         tappables: $$('.chip-btn.locked', az), always: $$('.chip-btn.always', az)

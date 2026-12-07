@@ -147,7 +147,7 @@ main { max-width: 1200px; margin: 0 auto; padding: clamp(20px, 3vw, 36px) clamp(
 .bubble small.en { margin-top: 4px; }
 .bubble.me { align-self: flex-end; background: var(--ink); color: #fff; border-color: var(--ink); border-bottom-right-radius: 6px; }
 .bubble.me .who { color: #B9E27A; }
-.bubble.agent { border-bottom-left-radius: 6px; }
+.bubble.bot { border-bottom-left-radius: 6px; }
 .answer-zone { margin-top: 22px; padding: 18px; background: #fff; border: 1.5px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .chip-btn { min-height: 52px; padding: 8px 22px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--paper); font-size: 18px; font-weight: 600; }
