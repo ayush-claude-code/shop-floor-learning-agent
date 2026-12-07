@@ -707,7 +707,40 @@
       showRate();
     };
     const showMute = () => { muteBtn.innerHTML = icon(Voice.muted ? 'mute' : 'speaker'); muteBtn.setAttribute('aria-label', Voice.muted ? 'Sound off' : 'Sound on'); muteBtn.classList.toggle('off', Voice.muted); };
-    muteBtn.onclick = () => { Voice.setMuted(!Voice.muted); showMute(); };
+    // Voice panel: sound on/off, choose a Hindi voice, test it.
+    const panel = document.createElement('div');
+    panel.className = 'voice-panel';
+    panel.hidden = true;
+    document.body.appendChild(panel);
+    panel.addEventListener('click', e => e.stopPropagation());   // re-renders must not close it
+    const isChrome = /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent);
+    const renderPanel = () => {
+      const vs = Voice.hindiVoices();
+      const opt = (val, label, sub) => '<label class="vp-opt"><input type="radio" name="vp-voice" value="' + esc(val) + '" ' + ((Voice.chosen || '') === val ? 'checked' : '') + '><span><b>' + esc(label) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></label>';
+      panel.innerHTML =
+        '<div class="vp-head"><b>आवाज़ · Voice</b><button class="vp-x" aria-label="Close">✕</button></div>' +
+        '<button class="btn sm vp-mute ' + (Voice.muted ? 'off' : '') + '">' + icon(Voice.muted ? 'mute' : 'speaker') + (Voice.muted ? ' आवाज़ बंद है — चालू करें' : ' आवाज़ चालू है — बंद करें') + '</button>' +
+        '<p class="vp-label">हिंदी आवाज़ चुनें · Choose a Hindi voice</p>' +
+        '<div class="vp-list">' +
+          opt('', 'अपने-आप · Automatic', Voice.chosen ? 'Picks the best voice available' : 'Now: ' + (Voice.voiceName || 'browser default')) +
+          vs.map(v => opt(v.name, v.name, v.localService ? 'Built into this device (offline)' : 'Online voice')).join('') +
+          (vs.length ? '' : '<p class="vp-none">No Hindi voice found on this device — captions will be shown.</p>') +
+        '</div>' +
+        '<button class="btn sm primary vp-test">' + icon('play') + ' आवाज़ जाँचें · Test voice</button>' +
+        '<p class="vp-tip">' + (isChrome
+          ? 'Chrome में आवाज़ न आए, तो “Built into this device” वाली आवाज़ चुनें — या पता-बार में <code>chrome://restart</code> खोलें (सारे टैब वापस खुल जाते हैं)। <span class="en">No sound in Chrome? Pick a built-in voice, or open chrome://restart — your tabs reopen automatically.</span>'
+          : 'आवाज़ न आए, तो कोई दूसरी आवाज़ चुनकर जाँचें। <span class="en">No sound? Pick another voice and test it.</span>') + '</p>';
+      $('.vp-x', panel).onclick = () => { panel.hidden = true; };
+      $('.vp-mute', panel).onclick = () => { Voice.setMuted(!Voice.muted); showMute(); renderPanel(); };
+      $$('input[name="vp-voice"]', panel).forEach(r => { r.onchange = () => { Voice.setVoice(r.value); renderPanel(); }; });
+      $('.vp-test', panel).onclick = () => {
+        if (Voice.muted) { Voice.setMuted(false); showMute(); renderPanel(); }
+        Voice.test('नमस्ते! क्या आप मेरी आवाज़ सुन पा रहे हैं?');
+      };
+    };
+    muteBtn.onclick = e => { e.stopPropagation(); panel.hidden = !panel.hidden; if (!panel.hidden) renderPanel(); };
+    document.addEventListener('click', e => { if (!panel.hidden && !panel.contains(e.target) && e.target !== muteBtn) panel.hidden = true; });
+    document.addEventListener('voices-ready', () => { if (!panel.hidden) renderPanel(); });
     $('#reportsBtn').onclick = () => records();
     $('#brand').onclick = e => { e.preventDefault(); welcome(); };
     showRate(); showMute();
@@ -727,7 +760,7 @@
     setInterval(() => {
       const ss = window.speechSynthesis;
       const hi = ss ? ss.getVoices().filter(v => /^hi/i.test(v.lang)).map(v => v.name + (v.localService ? ' (local)' : ' (online)')) : [];
-      d.textContent = 'voice: ' + (Voice.voiceName || '(default hi-IN)') + '\nhindi voices: ' + (hi.join(', ') || 'none') +
+      d.textContent = 'voice: ' + (Voice.voiceName || '(default hi-IN)') + (Voice.chosen ? ' [chosen]' : ' [auto]') + '\nhindi voices: ' + (hi.join(', ') || 'none') +
         '\nmuted: ' + Voice.muted + '  rate: ' + Voice.rate +
         '\nspeaking: ' + (ss && ss.speaking) + '  pending: ' + (ss && ss.pending) + '  paused: ' + (ss && ss.paused) +
         '\nstats: ' + JSON.stringify(Voice.stats) + '\nspeech input: ' + Voice.canListen;

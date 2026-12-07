@@ -1,14 +1,16 @@
 /*
  * Voice layer: calm Hindi text-to-speech (Web Speech API) and Hindi speech recognition.
  *
- * Built to survive real-browser quirks when people navigate back and forth:
- *  - Chrome silently drops an utterance spoken right after cancel(): we wait a beat after
- *    cancelling, and a watchdog re-kicks any sentence that never starts (cancel → resume → speak).
- *  - Voice objects can go stale when Chrome reloads its voice list: the voice is re-resolved
- *    by name for every sentence, and a failing voice falls back to another Hindi voice.
- *  - Chrome pauses speech in background tabs: we resume when the tab becomes visible again.
- *  - Speech recognition can't start while a previous session is still closing: we wait and retry,
- *    and only permission/unsupported errors switch the app to tap answers for good.
+ * Playback is deliberately simple (one utterance per sentence, never interrupted unless the
+ * screen changes), because aggressive cancel/restart logic can upset Chrome's online voices.
+ * Safe extras kept:
+ *  - a short breath after cancel() before speaking again (Chrome drops speech queued right after cancel)
+ *  - voices are looked up by name per sentence (stale voice objects go silent in Chrome)
+ *  - one gentle re-speak, without cancelling, if the engine sits idle and never played a sentence
+ *  - the operator can pick a voice (e.g. a built-in offline voice when Chrome's online voice is stuck)
+ * Speech recognition:
+ *  - Safari often never marks results "final": the last heard words are used instead
+ *  - listening stops on its own after a short pause, so answers feel quick
  * Nothing here ever blocks the flow: if audio can't play, captions keep a calm pace.
  */
 (function () {
@@ -27,33 +29,34 @@
     ],
     rate: parseFloat(localStorage.getItem('saathi-rate') || '0.85'),
     muted: localStorage.getItem('saathi-muted') === '1',
+    chosen: localStorage.getItem('saathi-voice') || '',   // '' = automatic
     fast: params.has('fast'),                 // test mode: skip real speech, short pauses
     canListen: !!SR && !params.has('tap'),    // ?tap forces tap answers
     hasTTS: !!synth,
     hasHindi: false,
     voiceName: null,
-    badVoices: new Set(),
     voicesLoaded: false,
     token: 0,
     rec: null,
     recClosing: null,
     lastCancel: 0,
     unlocked: false,
-    stats: { sentences: 0, played: 0, retries: 0, fallbacks: 0 },
+    stats: { sentences: 0, played: 0, retries: 0 },
     FATAL,
 
     init() {
       if (!this.hasTTS) return;
       const pick = () => {
-        const vs = synth.getVoices();
-        if (!vs.length) return;
+        const hi = this.hindiVoices();
+        if (!synth.getVoices().length) return;
         this.voicesLoaded = true;
-        const hi = vs.filter(v => /^hi([-_]|$)/i.test(v.lang));
         this.hasHindi = hi.length > 0;
-        const ok = hi.filter(v => !this.badVoices.has(v.name));
-        // Prefer natural/neural voices (Edge), then Google (Chrome), then any Hindi voice.
-        const best = ok.find(v => /natural|neural|online/i.test(v.name)) ||
-                     ok.find(v => /google/i.test(v.name)) || ok[0] || null;
+        const chosen = this.chosen && hi.find(v => v.name === this.chosen);
+        // Automatic: natural/neural (Edge) → Google (Chrome) → enhanced/premium (Apple) → any Hindi voice.
+        const best = chosen ||
+          hi.find(v => /natural|neural/i.test(v.name)) ||
+          hi.find(v => /google/i.test(v.name)) ||
+          hi.find(v => /enhanced|premium/i.test(v.name)) || hi[0] || null;
         this.voiceName = best ? best.name : null;
         document.dispatchEvent(new CustomEvent('voices-ready'));
       };
@@ -61,13 +64,23 @@
       pick();
       if (synth.addEventListener) synth.addEventListener('voiceschanged', pick);
       else synth.onvoiceschanged = pick;
-      // Chrome pauses synthesis in hidden tabs and sometimes never resumes on its own.
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) try { synth.resume(); } catch (e) {}
+        if (!document.hidden) try { if (synth.paused) synth.resume(); } catch (e) {}
       });
     },
 
-    // Always look the voice up fresh: stale voice objects make Chrome go silent.
+    hindiVoices() {
+      if (!this.hasTTS) return [];
+      return synth.getVoices().filter(v => /^hi([-_]|$)/i.test(v.lang));
+    },
+
+    setVoice(name) {
+      this.chosen = name || '';
+      localStorage.setItem('saathi-voice', this.chosen);
+      this._pick && this._pick();
+    },
+
+    // Look the voice up fresh each time: stale voice objects make Chrome go silent.
     _voice() {
       if (!this.hasTTS || !this.voiceName) return null;
       return synth.getVoices().find(v => v.name === this.voiceName) || null;
@@ -77,7 +90,19 @@
     unlock() {
       if (!this.hasTTS || this.unlocked) return;
       this.unlocked = true;
-      try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'hi-IN'; synth.speak(u); } catch (e) {}
+      try { if (synth.paused) synth.resume(); } catch (e) {}
+    },
+
+    // Speak a test line right away (queued politely after any current sentence).
+    test(text) {
+      if (!this.hasTTS) return;
+      const u = new SpeechSynthesisUtterance(text);
+      const v = this._voice();
+      u.lang = v ? v.lang : 'hi-IN';
+      if (v) u.voice = v;
+      u.rate = this.rate;
+      this._test = u;
+      try { if (synth.paused) synth.resume(); synth.speak(u); } catch (e) {}
     },
 
     setRate(v) { this.rate = v; localStorage.setItem('saathi-rate', String(v)); },
@@ -89,9 +114,9 @@
 
     _cancel() {
       if (!this.hasTTS) return;
-      this._u = null;                 // ignore events from whatever was playing
+      this._u = null;                 // ignore late events from whatever was playing
       try {
-        if (synth.speaking || synth.pending || synth.paused) { synth.cancel(); this.lastCancel = Date.now(); }
+        if (synth.speaking || synth.pending) { synth.cancel(); this.lastCancel = Date.now(); }
         if (synth.paused) synth.resume();
       } catch (e) {}
     },
@@ -121,9 +146,10 @@
       return tok === this.token;
     },
 
+    // Caption pacing when audio is off or unavailable.
     _estimate(s) {
       if (this.fast) return 120;
-      return Math.max(1400, s.length * 78 / this.rate);
+      return Math.max(1300, s.length * 64 / this.rate);
     },
 
     _utter(s, tok) {
@@ -134,38 +160,30 @@
         const end = () => { if (done) return; done = true; clearInterval(iv); resolve(); };
         this.stats.sentences++;
 
-        // Silent mode (muted / no TTS / test): keep the same calm pacing for captions.
         if (this.muted || this.fast || !this.hasTTS) {
           iv = setInterval(() => { if (tok !== this.token || Date.now() - t0 >= est) end(); }, 80);
           return;
         }
 
-        let attempt = 0, started = false, startAt = 0, kickAt = 0, pendingKick = false;
+        let attempt = 0, started = false, startAt = 0, sentAt = 0, idleSince = 0;
         const speakNow = useVoice => {
           if (done || tok !== this.token) return;
           attempt++;
-          kickAt = Date.now();
+          sentAt = Date.now();
           const u = new SpeechSynthesisUtterance(s);
           const v = useVoice ? this._voice() : null;
           u.lang = v ? v.lang : 'hi-IN';
           if (v) u.voice = v;
           u.rate = this.rate;
           u.pitch = 1.02;
-          u.volume = 1;
           u.onstart = () => { if (u !== this._u) return; started = true; startAt = Date.now(); this.stats.played++; };
           u.onend = () => { if (u === this._u) { this._u = null; end(); } };
           u.onerror = e => {
             if (u !== this._u || done) return;
             this._u = null;
-            if (tok !== this.token) return end();
-            const err = e && e.error;
-            this.stats.lastError = err || 'unknown';
-            if (started && err !== 'synthesis-failed') return end();
-            // The engine rejected it: if a specific voice failed, avoid it from now on.
-            if (v && (err === 'synthesis-failed' || err === 'voice-unavailable' || err === 'network' || err === 'language-unavailable')) {
-              this.badVoices.add(v.name); this.stats.fallbacks++; this._pick && this._pick();
-            }
-            if (attempt < 3) kick(attempt < 2); else end();
+            this.stats.lastError = (e && e.error) || 'unknown';
+            if (tok !== this.token || started || attempt >= 2) return end();
+            setTimeout(() => speakNow(false), 250);           // one retry with the default voice, no cancel
           };
           this._u = u;            // strong reference: Chrome drops events of garbage-collected utterances
           try {
@@ -173,46 +191,33 @@
             synth.speak(u);
           } catch (e) { end(); }
         };
-        // Re-kick: cancel whatever is stuck, give the engine a breath, then speak again.
-        const kick = useVoice => {
-          if (pendingKick) return;
-          pendingKick = true;
-          this.stats.retries++;
-          this._cancel();
-          setTimeout(() => { pendingKick = false; speakNow(useVoice); }, 160);
-        };
 
         // Chrome drops speech queued right after cancel(): wait a beat if we just cancelled.
         const sinceCancel = Date.now() - this.lastCancel;
         if (sinceCancel < 150) setTimeout(() => speakNow(true), 150 - sinceCancel);
         else speakNow(true);
 
-        // Watchdog. Online voices (Google हिन्दी, Edge "Natural") can take seconds to fetch audio
-        // before onstart fires, and some engines never fire onstart at all. So: while the engine
-        // reports it is busy, never interrupt. Only when it sits idle with our sentence unplayed
-        // (Chrome's silent-drop bug) do we re-kick.
-        let idleSince = 0;
+        // Gentle watchdog: never interrupts. Online voices can take seconds to start, and some
+        // engines never fire onstart — so only if the engine sits completely idle with our
+        // sentence unplayed do we queue it once more.
         iv = setInterval(() => {
           if (tok !== this.token) return end();
+          if (!sentAt) return;
           const now = Date.now();
           if (!started) {
-            if (pendingKick || !kickAt) return;
-            if (synth.speaking) {                                   // loading or playing: leave it alone
+            if (synth.speaking) {                                     // loading or playing: leave it alone
               idleSince = 0;
-              if (now - kickAt > est * 3 + 12000) end();            // safety net only
+              if (now - sentAt > est * 3 + 12000) end();             // safety net only
             } else {
               idleSince = idleSince || now;
               if (now - idleSince > 3000) {
                 idleSince = 0;
-                if (attempt < 3) kick(attempt < 2);                 // dropped: retry (last try with the default voice)
-                else end();                                         // give up on audio for this sentence; keep pace
+                if (attempt < 2) { this.stats.retries++; speakNow(true); }
+                else end();                                          // keep the pace; captions carry on
               }
             }
-          } else {
-            if (synth.paused && !document.hidden) try { synth.resume(); } catch (e) {}
-            if (now - startAt > est * 3 + 8000) end();              // safety net
-          }
-        }, 150);
+          } else if (now - startAt > est * 3 + 8000) end();          // safety net
+        }, 200);
       });
     },
 
@@ -229,7 +234,7 @@
       this.stopListening();
       if (this.recClosing) await Promise.race([this.recClosing, sleep(1200)]);
       let res = await this._listenOnce(opts);
-      if (res.error === 'start-failed' || res.error === 'aborted') {
+      if (res.error === 'start-failed') {
         await sleep(450);
         res = await this._listenOnce(opts);
       }
@@ -244,21 +249,31 @@
         r.interimResults = true;
         r.maxAlternatives = 5;
         r.continuous = false;
-        let alts = [], err = null, finished = false, closed;
+        let alts = [], lastHeard = '', err = null, finished = false, closed, pauseT = null;
         this.recClosing = new Promise(c => { closed = c; });
         const finish = () => {
           if (finished) return; finished = true;
-          clearTimeout(timer);
+          clearTimeout(timer); clearTimeout(pauseT);
           if (this.rec === r) this.rec = null;
           closed();
+          // Safari often never sends a "final" result: use what we heard.
+          if (!alts.length && lastHeard.trim()) alts = [lastHeard.trim()];
           resolve({ alts, error: alts.length ? null : (err || 'no-speech') });
+        };
+        // Stop listening after a short pause once something has been heard.
+        const pauseStop = () => {
+          clearTimeout(pauseT);
+          pauseT = setTimeout(() => { try { r.stop(); } catch (e) {} setTimeout(finish, 1200); }, 1300);
         };
         r.onresult = e => {
           for (let i = e.resultIndex; i < e.results.length; i++) {
             const res = e.results[i];
+            const t = res[0] && res[0].transcript;
+            if (t) lastHeard = t;
             if (res.isFinal) alts = Array.from(res).map(a => a.transcript.trim()).filter(Boolean);
-            else opts.onInterim && opts.onInterim(res[0].transcript);
+            else if (t) opts.onInterim && opts.onInterim(t);
           }
+          pauseStop();
         };
         r.onerror = e => { err = e.error; };
         r.onend = finish;
